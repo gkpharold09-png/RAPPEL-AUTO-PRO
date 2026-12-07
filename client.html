@@ -21,6 +21,13 @@ table{width:100%;border-collapse:collapse;font-size:15px}td{padding:7px 0;border
 .tot td{border:0;font-weight:700;font-size:17px;padding-top:10px}
 button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:14px 16px;width:100%;margin:6px 0;cursor:pointer;background:#30245c;color:#fff}
 button.accept{background:#16803c}button.pay{background:#1d4ed8}button.secondary{background:#eceaf3;color:#30245c}
+button.ghost{background:#fff;color:#64748b;border:1px solid #d5d9e2;font-weight:600}
+button.nego{background:#1d4ed8}
+.sigwrap{border:1.5px dashed #b8b2cc;border-radius:12px;background:#fbfaff;position:relative;touch-action:none}
+.sigwrap canvas{display:block;width:100%;height:170px;touch-action:none}
+.sigwrap .hint{position:absolute;left:12px;bottom:8px;font-size:12px;color:#9a94b0;pointer-events:none}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:500;margin-top:12px}.check input{width:22px;height:22px;flex:none;margin-top:1px}
+.nego-row{border-top:1px solid #f0edf6;padding:10px 0}
 button:disabled{opacity:.6}
 label{display:block;font-weight:600;font-size:14px;margin:12px 0 5px}
 input,textarea{font:inherit;width:100%;padding:11px;border:1px solid #d9d3e8;border-radius:10px;background:#fff}
@@ -58,7 +65,7 @@ async function load(){
 function stateTag(s){const c={'Accepté':'ok','Facturé':'ok','Payée':'ok','Refusé':'ko','Expiré':'ko','Paiement signalé':'wait','À régler':'wait'}[s]||'';return `<span class="tag ${c}">${esc(s==='Envoyé'?'En attente de votre réponse':s)}</span>`}
 
 function docCard(){const d=V.doc,isQ=d.type==='Devis';
- const rows=d.lines.map(l=>`<tr><td>${esc(l.desc)}<br><span class="muted">${esc(l.qty)} × ${money(l.price)} HT</span></td><td class="r">${money((+l.qty||0)*(+l.price||0))}</td></tr>`).join('');
+ const rows=d.lines.map(l=>`<tr><td>${esc(l.desc)}<br><span class="muted">${esc(l.qty)}${l.unit?' '+esc(l.unit):''} × ${money(l.price)} HT</span></td><td class="r">${money((+l.qty||0)*(+l.price||0))}</td></tr>`).join('');
  return `<div class="card"><h2>${esc(d.type)} ${esc(d.num)}${d.version>1?' <span class="muted" style="font-size:15px">· version '+d.version+'</span>':''} ${stateTag(d.state)}</h2>
  ${d.ref?`<p>${esc(d.ref)}</p>`:''}
  <p class="muted">${d.issue_date?'Émis le '+fr(d.issue_date):''}${d.due_date?(isQ?' · valable jusqu’au ':' · échéance le ')+fr(d.due_date):''}</p>
@@ -74,6 +81,8 @@ function docCard(){const d=V.doc,isQ=d.type==='Devis';
  ${!isQ&&d.left>0&&(d.payMethods.length||d.payInfo)?`<p style="margin-top:10px"><b>Pour payer</b><br>${d.payMethods.length?esc(d.payMethods.join(', '))+'<br>':''}${esc(d.payInfo)}</p>`:''}
  </div>`}
 
+function negoCard(){const n=V.doc.negotiations||[];if(!n.length)return '';const lab={'en attente':'⏳ En attente de réponse','acceptée':'✅ Acceptée','refusée':'Non retenue','contre-proposition':'↩️ Contre-proposition envoyée'};
+ return `<div class="card"><h2>Historique de la négociation</h2>${n.slice().reverse().map(x=>`<div class="nego-row"><b>${money(x.amount)}</b> proposé au lieu de ${money(x.current)}${x.v>1?' (version '+x.v+')':''}<br><span class="muted">${new Date(x.at).toLocaleDateString('fr-FR')} · ${lab[x.status]||esc(x.status)}</span>${x.comment?`<br>« ${esc(x.comment)} »`:''}${x.answer?`<br><span class="muted">Réponse : « ${esc(x.answer)} »</span>`:''}</div>`).join('')}</div>`}
 function versionsCard(){const d=V.doc;if(!d.versions||!d.versions.length)return '';
  return `<div class="card"><h2>Versions précédentes</h2><p class="muted">Ce devis a été modifié. Seule la version ${d.version} (ci-dessus) peut être acceptée.</p>${d.versions.map(x=>`<div style="display:flex;align-items:center;gap:10px;border-top:1px solid #f0edf6;padding:10px 0"><div style="flex:1"><b>Version ${x.v}</b><br><span class="muted">${x.date?'du '+fr(x.date)+' · ':''}${money(x.total)}</span></div><button class="secondary" style="width:auto;margin:0" onclick="dlPdf(this,${x.v})">📄 PDF</button></div>`).join('')}</div>`}
 async function dlPdf(btn,v){const old=btn.textContent;btn.disabled=true;btn.textContent='Préparation…';
@@ -89,23 +98,38 @@ function render(){const d=V.doc,isQ=d.type==='Devis';
  $('hTitle').textContent=V.company.name;$('hSub').textContent=(isQ?'Devis ':'Facture ')+d.num+(d.version>1?' · version '+d.version:'')+(V.client?' · pour '+V.client:'');
  let act='';
  if(isQ&&d.state==='Envoyé')act=`<div class="card"><h2>Votre réponse</h2><p class="muted">Votre réponse est transmise immédiatement à ${esc(V.company.name)}.</p>
-   <button class="accept" onclick="openForm('accept')">✅ Accepter le devis</button><button class="secondary" onclick="openForm('refuse')">Refuser le devis</button></div>`;
- else if(isQ&&d.resp)act=`<div class="card"><p>${d.resp.action==='accept'?'✅ Vous avez accepté ce devis':'Vous avez refusé ce devis'}${d.resp.version>1?' (version '+d.resp.version+')':''} le ${new Date(d.resp.at).toLocaleDateString('fr-FR')}.</p><p class="muted">Pour toute modification, contactez ${esc(V.company.name)}.</p></div>`;
+   <button class="accept" onclick="openForm('accept')">✅ Accepter et signer le devis</button>${d.negoPending?`<p class="muted" style="margin:8px 0">💬 Votre proposition de prix est en cours d’examen. Vous recevrez une réponse par email.</p>`:`<button class="nego" onclick="openForm('negotiate')">💬 Négocier le prix</button>`}<button class="ghost" onclick="openForm('refuse')">Refuser le devis</button></div>`;
+ else if(isQ&&d.resp)act=`<div class="card"><p>${d.resp.action==='accept'?(d.signed?'✅ Vous avez accepté et signé ce devis':'✅ Ce devis est accepté'):'Vous avez refusé ce devis'}${d.resp.version>1?' (version '+d.resp.version+')':''} le ${new Date(d.resp.at).toLocaleDateString('fr-FR')}.</p><p class="muted">Pour toute modification, contactez ${esc(V.company.name)}.</p></div>`;
  else if(isQ&&d.state==='Expiré')act=`<div class="card"><p>Ce devis a expiré. Contactez ${esc(V.company.name)} pour en obtenir un nouveau.</p></div>`;
  else if(!isQ&&d.state==='À régler')act=`<div class="card"><h2>Vous avez déjà payé ?</h2><p class="muted">Signalez-le ici : les rappels s’arrêtent pendant que ${esc(V.company.name)} vérifie.</p><button class="pay" onclick="openForm('paid')">💳 J’ai effectué le paiement</button></div>`;
  else if(!isQ&&d.state==='Paiement signalé')act=`<div class="card"><p>⏳ Votre paiement a été signalé. ${esc(V.company.name)} le vérifie.</p></div>`;
  else if(!isQ&&d.state==='Payée')act=`<div class="card"><p>✅ Cette facture est réglée. Merci !</p></div>`;
- page(act+docCard()+versionsCard()+contactCard());
- if(['accept','refuse','paid'].includes(WANT)&&!render.done){render.done=true;if((isQ&&d.state==='Envoyé'&&WANT!=='paid')||(!isQ&&d.state==='À régler'&&WANT==='paid'))openForm(WANT)}}
+ page(act+docCard()+negoCard()+versionsCard()+contactCard());
+ if(['accept','refuse','paid','negotiate'].includes(WANT)&&!render.done){render.done=true;if((isQ&&d.state==='Envoyé'&&WANT!=='paid'&&!(WANT==='negotiate'&&d.negoPending))||(!isQ&&d.state==='À régler'&&WANT==='paid'))openForm(WANT)}}
 
+let sigPad=null;
+function initSig(){const cv=$('sigCanvas');if(!cv)return;const r=cv.getBoundingClientRect(),dpr=window.devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;const c=cv.getContext('2d');c.scale(dpr,dpr);c.lineWidth=2.4;c.lineCap='round';c.lineJoin='round';c.strokeStyle='#14213d';
+ let drawing=false,last=null,dirty=false;const pos=e=>{const b=cv.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top}};
+ cv.onpointerdown=e=>{e.preventDefault();cv.setPointerCapture(e.pointerId);drawing=true;last=pos(e);c.beginPath();c.arc(last.x,last.y,1.1,0,7);c.fillStyle='#14213d';c.fill();dirty=true;$('sigHint').hidden=true};
+ cv.onpointermove=e=>{if(!drawing)return;e.preventDefault();const p=pos(e);c.beginPath();c.moveTo(last.x,last.y);c.lineTo(p.x,p.y);c.stroke();last=p;dirty=true};
+ cv.onpointerup=cv.onpointercancel=()=>{drawing=false};
+ sigPad={clear(){c.clearRect(0,0,cv.width,cv.height);dirty=false;$('sigHint').hidden=false},empty:()=>!dirty,data(){const o=document.createElement('canvas'),w=Math.min(600,cv.width),h=Math.round(cv.height*w/cv.width);o.width=w;o.height=h;o.getContext('2d').drawImage(cv,0,0,w,h);return o.toDataURL('image/png')}}}
 function openForm(a){const d=V.doc;
  const name=`<label for="fName">Votre nom</label><input id="fName" value="${esc(V.client)}" autocomplete="name">`;
  if(a==='accept')page(`<div class="card"><h2>Accepter le devis ${esc(d.num)}${d.version>1?' (version '+d.version+')':''}</h2><p>Montant : <b>${money(d.total)}</b>${d.deposit>0?' · acompte '+money(d.deposit):''}</p>${name}
+  <label>Votre signature</label><div class="sigwrap"><canvas id="sigCanvas"></canvas><span class="hint" id="sigHint">Signez ici avec le doigt ou la souris</span></div>
+  <button class="ghost" type="button" style="width:auto;padding:8px 14px;margin:6px 0 0" onclick="sigPad&&sigPad.clear()">Effacer</button>
+  <label class="check"><input type="checkbox" id="fOk"> <span>Bon pour accord — je reconnais avoir lu et accepté ce devis${d.version>1?' (version '+d.version+')':''} d’un montant de ${money(d.total)} TTC.</span></label>
   <label for="fCom">Message (facultatif)</label><textarea id="fCom" placeholder="Ex. : disponible à partir de lundi"></textarea>
-  <div id="fErr"></div><button class="accept" id="go" onclick="doSend('accept')">Je confirme : j’accepte le devis</button><button class="secondary" onclick="render()">Retour</button></div>`);
+  <div id="fErr"></div><button class="accept" id="go" onclick="doSend('accept')">✍️ Signer et accepter le devis</button><button class="secondary" onclick="render()">Retour</button></div>`);
+ if(a==='accept')setTimeout(initSig,30);
+ if(a==='negotiate')page(`<div class="card"><h2>Négocier le prix</h2><p class="muted">Devis ${esc(d.num)}${d.version>1?' (version '+d.version+')':''} · montant actuel <b>${money(d.total)}</b> TTC. ${esc(V.company.name)} recevra votre proposition et pourra l’accepter, vous faire une autre offre ou la refuser.</p>${name}
+  <label for="fAmt">Prix total que vous proposez (TTC)</label><input id="fAmt" type="number" inputmode="decimal" min="1" step="0.01" placeholder="Ex. : ${Math.round(d.total*0.9)}">
+  <label for="fCom">Votre message</label><textarea id="fCom" placeholder="Ex. : je peux aller jusqu’à ce montant si l’intervention a lieu avant le 15."></textarea>
+  <div id="fErr"></div><button class="nego" id="go" onclick="doSend('negotiate')">Envoyer ma proposition</button><button class="secondary" onclick="render()">Retour</button></div>`);
  if(a==='refuse')page(`<div class="card"><h2>Refuser le devis ${esc(d.num)}</h2>${name}
   <label for="fCom">Pourquoi ? (facultatif, aide votre prestataire)</label><textarea id="fCom" placeholder="Ex. : prix trop élevé, délai, autre prestataire…"></textarea>
-  <div id="fErr"></div><button id="go" onclick="doSend('refuse')">Confirmer le refus</button><button class="secondary" onclick="render()">Retour</button></div>`);
+  <div id="fErr"></div><button class="ghost" id="go" onclick="doSend('refuse')">Confirmer le refus</button><button class="secondary" onclick="render()">Retour</button></div>`);
  if(a==='paid')page(`<div class="card"><h2>Signaler mon paiement</h2><p class="muted">Facture ${esc(d.num)} · reste à payer ${money(d.left)}</p>${name}
   <label for="fAmt">Montant payé</label><input id="fAmt" type="number" inputmode="decimal" min="0.01" step="0.01" max="${d.left}" value="${d.left}">
   <label for="fCom">Référence ou date du paiement (facultatif)</label><input id="fCom" placeholder="Ex. : virement du 7 décembre, Mobile Money n°…">
@@ -115,12 +139,15 @@ function openForm(a){const d=V.doc;
 const toB64=f=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=ko;r.readAsDataURL(f)});
 async function doSend(a){const go=$('go'),err=$('fErr');err.innerHTML='';
  const body={public:a,name:$('fName').value.trim(),comment:$('fCom').value.trim()};
+ if(a==='accept'){if(body.name.length<2){err.innerHTML='<div class="err">Indiquez votre nom complet.</div>';return}if(!sigPad||sigPad.empty()){err.innerHTML='<div class="err">Signez dans le cadre.</div>';return}if(!$('fOk').checked){err.innerHTML='<div class="err">Cochez la case « Bon pour accord ».</div>';return}body.signature=sigPad.data();body.consent=true}
+ if(a==='negotiate'){const amt=+$('fAmt').value;if(!(amt>0)){err.innerHTML='<div class="err">Indiquez le prix que vous proposez.</div>';return}if(amt>=V.doc.total){err.innerHTML='<div class="err">Votre proposition doit être inférieure au montant actuel. Pour accepter ce prix, utilisez « Accepter et signer ».</div>';return}body.amount=amt}
  if(a==='paid'){const amt=+$('fAmt').value;if(!(amt>0)){err.innerHTML='<div class="err">Indiquez le montant payé.</div>';return}body.amount=amt;
   const f=$('fFile').files[0];if(f){if(f.size>5*1024*1024){err.innerHTML='<div class="err">Fichier trop lourd (5 Mo maximum).</div>';return}body.file={name:f.name,type:f.type,data:await toB64(f)}}}
  go.disabled=true;go.textContent='Envoi…';
  const j=await api(body);
  if(j.error&&!j.state){go.disabled=false;go.textContent='Réessayer';err.innerHTML=`<div class="err">${esc(j.error)}</div>`;return}
- const msg=a==='accept'?`<div class="big">✅</div><h2>Merci, le devis est accepté</h2><p>${esc(V.company.name)} vient d’être prévenu et reviendra vers vous rapidement.</p>`
+ const msg=a==='accept'?`<div class="big">✅</div><h2>Merci, le devis est accepté et signé</h2><p>${esc(V.company.name)} vient d’être prévenu. Vous recevez aussi par email le devis signé, avec son certificat de signature.</p>`
+  :a==='negotiate'?`<div class="big">💬</div><h2>Votre proposition est envoyée</h2><p>${esc(V.company.name)} va l’étudier et vous répondra par email. Vous pourrez retrouver l’historique de la négociation sur cette page.</p>`
   :a==='refuse'?`<div class="big">👍</div><h2>Votre réponse a bien été envoyée</h2><p>${esc(V.company.name)} est prévenu. Merci d’avoir pris le temps de répondre.</p>`
   :`<div class="big">🙏</div><h2>Merci, paiement signalé</h2><p>${esc(V.company.name)} va vérifier la réception. Les rappels sont mis en pause.</p>`;
  page(`<div class="card">${j.error?`<p>${esc(j.error)}</p>`:msg}</div>`+contactCard());
