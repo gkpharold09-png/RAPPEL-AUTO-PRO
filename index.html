@@ -7,6 +7,8 @@
 const SUPABASE_URL='https://sxlvrhyyreqbxasjoxjh.supabase.co';
 const SUPABASE_KEY='sb_publishable_77v82dZQLZ_9CZVlClrXHw_4i5v2oCr';
 
+/* Lien « mot de passe oublié » : on le repère AVANT que Supabase n'efface l'adresse */
+const URL_AUTH=location.hash+'&'+location.search,RECOVERY_LINK=/type=recovery/.test(URL_AUTH),LINK_ERROR=/error_code=|error=access_denied/.test(URL_AUTH);let recovering=false;
 let sb=null,cloud=null,syncT=null,syncing=false,syncAgain=false,syncState='';
 let snap={c:new Map(),d:new Map(),r:new Map(),s:''};
 let emailLog=[];const PLAN_LIMITS={gratuit:20,essentiel:200,pro:1000,beta:300};
@@ -53,9 +55,10 @@ async function boot(){const c=cfg();
  if(keyLooksSecret(c.key)){toast('Clé secrète détectée : refusée. Utilisez la clé publique (anon / publishable).');return startDemo()}
  setSync('loading');
  try{await loadSb();sb=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,detectSessionInUrl:true}})}catch(e){toast('Serveur injoignable : vérifiez votre connexion internet.');return startDemo()}
- sb.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY')setTimeout(showNewPassword,0)});
+ sb.auth.onAuthStateChange((ev,s)=>{if(ev==='PASSWORD_RECOVERY'&&!recovering){recovering=true;setTimeout(showNewPassword,0)}});
  let session=null;try{({data:{session}}=await sb.auth.getSession())}catch(e){console.warn(e)}
- if(location.hash.includes('type=recovery'))return showNewPassword();
+ if(RECOVERY_LINK||recovering){recovering=true;return session?showNewPassword():showLogin('Ce lien de réinitialisation a expiré ou a déjà été utilisé. Saisissez votre email puis cliquez à nouveau sur « Mot de passe oublié ».')}
+ if(LINK_ERROR&&!session){history.replaceState(null,'',redirectUrl());return showLogin('Ce lien a expiré ou a déjà été utilisé. Recommencez l’opération pour recevoir un nouveau lien.')}
  if(session)await enterCloud(session.user);else showLogin()}
 function startDemo(){cloud=null;setBanner();lockUI(false);saveDbLocal();setSync(cfg().url&&cfg().key?'demo':'demo');show(0)}
 
@@ -71,8 +74,8 @@ function authVals(){const email=$('auEmail').value.trim(),pass=$('auPass').value
 async function doLogin(){const v=authVals();if(!v)return;if(!v.pass)return toast('Saisissez votre mot de passe.');setSync('loading');const {data,error}=await sb.auth.signInWithPassword({email:v.email,password:v.pass});if(error){setSync('');return toast(/confirm/i.test(error.message)?'Confirmez d’abord votre email (lien reçu par email).':'Email ou mot de passe incorrect.')}await enterCloud(data.user)}
 async function doSignup(){const v=authVals();if(!v)return;if(v.pass.length<8)return toast('Mot de passe : 8 caractères minimum.');const {data,error}=await sb.auth.signUp({email:v.email,password:v.pass,options:{emailRedirectTo:redirectUrl()}});if(error)return toast('Création impossible : '+error.message);if(data.session)return enterCloud(data.user);showLogin('Compte créé. Ouvrez le lien de confirmation envoyé à <b>'+esc(v.email)+'</b>, puis connectez-vous ici.')}
 async function doReset(){const email=$('auEmail').value.trim();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return toast('Saisissez d’abord votre email.');const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:redirectUrl()});if(error)return toast('Envoi impossible : '+error.message);showLogin('Si un compte existe pour <b>'+esc(email)+'</b>, un lien de réinitialisation vient d’être envoyé.')}
-function showNewPassword(){authScreen('Nouveau mot de passe',field('npPass','Nouveau mot de passe (8 caractères min.)','password','','autocomplete="new-password"')+'<div class="doc-actions">'+btn('Enregistrer','saveNewPassword()')+'</div>')}
-async function saveNewPassword(){const p=$('npPass').value;if(p.length<8)return toast('8 caractères minimum.');const {data,error}=await sb.auth.updateUser({password:p});if(error)return toast('Échec : '+error.message);history.replaceState(null,'',redirectUrl());toast('Mot de passe modifié.');await enterCloud(data.user)}
+function showNewPassword(){setSync('');authScreen('Choisissez un nouveau mot de passe','<p class="muted">Saisissez votre nouveau mot de passe, puis enregistrez-le. Vous serez ensuite connecté à votre espace.</p>'+field('npPass','Nouveau mot de passe (8 caractères minimum)','password','','autocomplete="new-password" minlength="8"')+'<div class="doc-actions">'+btn('Enregistrer et me connecter','saveNewPassword()')+'</div>')}
+async function saveNewPassword(){const p=$('npPass').value;if(p.length<8)return toast('8 caractères minimum.');const {data,error}=await sb.auth.updateUser({password:p});if(error)return toast('Échec : '+error.message);recovering=false;history.replaceState(null,'',redirectUrl());toast('Mot de passe modifié.');await enterCloud(data.user)}
 function useDemo(){localStorage.setItem('rap-mode','demo');location.reload()}
 function backToCloud(){localStorage.removeItem('rap-mode');location.reload()}
 async function doLogout(){if(syncState==='saving'||syncState==='err'){if(!confirm('Des modifications ne sont pas encore enregistrées sur le serveur. Se déconnecter quand même ?'))return}await sb.auth.signOut();location.reload()}
