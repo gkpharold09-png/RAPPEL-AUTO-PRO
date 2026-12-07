@@ -95,7 +95,7 @@ function alertBox(msg){const el=document.createElement('div');el.className='err'
 function contactCard(){const c=V.company;return `<div class="card"><p><b>${esc(c.name)}</b></p><p class="muted">${[c.phone&&('📞 '+esc(c.phone)),c.email&&('✉️ <a href="mailto:'+esc(c.email)+'">'+esc(c.email)+'</a>'),c.address&&esc(c.address)].filter(Boolean).join('<br>')||'Répondez à l’email reçu pour contacter votre prestataire.'}</p></div>`}
 
 function render(){const d=V.doc,isQ=d.type==='Devis';
- $('hTitle').textContent=V.company.name;$('hSub').textContent=(isQ?'Devis ':'Facture ')+d.num+(d.version>1?' · version '+d.version:'')+(V.client?' · pour '+V.client:'');
+ $('hTitle').textContent=V.company.name;if(V.company.logo&&!$('hLogo')){const im=document.createElement('img');im.id='hLogo';im.src=V.company.logo;im.alt='';im.style.cssText='display:block;max-height:52px;max-width:180px;background:#fff;border-radius:8px;padding:5px;margin-bottom:10px';$('hTitle').before(im)}$('hSub').textContent=(isQ?'Devis ':'Facture ')+d.num+(d.version>1?' · version '+d.version:'')+(V.client?' · pour '+V.client:'');
  let act='';
  if(isQ&&d.state==='Envoyé')act=`<div class="card"><h2>Votre réponse</h2><p class="muted">Votre réponse est transmise immédiatement à ${esc(V.company.name)}.</p>
    <button class="accept" onclick="openForm('accept')">✅ Accepter et signer le devis</button>${d.negoPending?`<p class="muted" style="margin:8px 0">💬 Votre proposition de prix est en cours d’examen. Vous recevrez une réponse par email.</p>`:`<button class="nego" onclick="openForm('negotiate')">💬 Négocier le prix</button>`}<button class="ghost" onclick="openForm('refuse')">Refuser le devis</button></div>`;
