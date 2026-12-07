@@ -59,7 +59,7 @@ function stateTag(s){const c={'Accepté':'ok','Facturé':'ok','Payée':'ok','Ref
 
 function docCard(){const d=V.doc,isQ=d.type==='Devis';
  const rows=d.lines.map(l=>`<tr><td>${esc(l.desc)}<br><span class="muted">${esc(l.qty)} × ${money(l.price)} HT</span></td><td class="r">${money((+l.qty||0)*(+l.price||0))}</td></tr>`).join('');
- return `<div class="card"><h2>${esc(d.type)} ${esc(d.num)} ${stateTag(d.state)}</h2>
+ return `<div class="card"><h2>${esc(d.type)} ${esc(d.num)}${d.version>1?' <span class="muted" style="font-size:15px">· version '+d.version+'</span>':''} ${stateTag(d.state)}</h2>
  ${d.ref?`<p>${esc(d.ref)}</p>`:''}
  <p class="muted">${d.issue_date?'Émis le '+fr(d.issue_date):''}${d.due_date?(isQ?' · valable jusqu’au ':' · échéance le ')+fr(d.due_date):''}</p>
  ${rows?`<table>${rows}</table>`:''}
@@ -69,28 +69,38 @@ function docCard(){const d=V.doc,isQ=d.type==='Devis';
  ${!isQ&&d.left>0?`<tr class="tot"><td>Reste à payer</td><td class="r">${money(d.left)}</td></tr>`:''}
  ${isQ&&d.deposit>0?`<tr><td>Acompte demandé</td><td class="r">${money(d.deposit)}</td></tr>`:''}</table>
  ${d.fileUrl?`<p style="margin-top:12px"><a href="${esc(d.fileUrl)}" target="_blank" rel="noopener">📄 Ouvrir le document original</a></p>`:''}
+ ${!d.imported?`<button class="secondary" style="margin-top:12px" onclick="dlPdf(this)">📄 Télécharger ${isQ?'le devis':'la facture'} (PDF)${d.version>1?' — version '+d.version:''}</button>`:''}
  ${d.terms?`<p class="muted" style="margin-top:10px;white-space:pre-line">${esc(d.terms)}</p>`:''}
  ${!isQ&&d.left>0&&(d.payMethods.length||d.payInfo)?`<p style="margin-top:10px"><b>Pour payer</b><br>${d.payMethods.length?esc(d.payMethods.join(', '))+'<br>':''}${esc(d.payInfo)}</p>`:''}
  </div>`}
 
+function versionsCard(){const d=V.doc;if(!d.versions||!d.versions.length)return '';
+ return `<div class="card"><h2>Versions précédentes</h2><p class="muted">Ce devis a été modifié. Seule la version ${d.version} (ci-dessus) peut être acceptée.</p>${d.versions.map(x=>`<div style="display:flex;align-items:center;gap:10px;border-top:1px solid #f0edf6;padding:10px 0"><div style="flex:1"><b>Version ${x.v}</b><br><span class="muted">${x.date?'du '+fr(x.date)+' · ':''}${money(x.total)}</span></div><button class="secondary" style="width:auto;margin:0" onclick="dlPdf(this,${x.v})">📄 PDF</button></div>`).join('')}</div>`}
+async function dlPdf(btn,v){const old=btn.textContent;btn.disabled=true;btn.textContent='Préparation…';
+ try{const j=await api({public:'pdf',...(v?{v}:{})});if(j.error)throw new Error(j.error);
+  const bin=atob(j.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+  const url=URL.createObjectURL(new Blob([u8],{type:'application/pdf'})),a=document.createElement('a');a.href=url;a.download=j.name||'document.pdf';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
+ catch(e){alertBox(e.message||'Téléchargement impossible. Réessayez.')}
+ btn.disabled=false;btn.textContent=old}
+function alertBox(msg){const el=document.createElement('div');el.className='err';el.textContent=msg;$('app').prepend(el);setTimeout(()=>el.remove(),6000)}
 function contactCard(){const c=V.company;return `<div class="card"><p><b>${esc(c.name)}</b></p><p class="muted">${[c.phone&&('📞 '+esc(c.phone)),c.email&&('✉️ <a href="mailto:'+esc(c.email)+'">'+esc(c.email)+'</a>'),c.address&&esc(c.address)].filter(Boolean).join('<br>')||'Répondez à l’email reçu pour contacter votre prestataire.'}</p></div>`}
 
 function render(){const d=V.doc,isQ=d.type==='Devis';
- $('hTitle').textContent=V.company.name;$('hSub').textContent=(isQ?'Devis ':'Facture ')+d.num+(V.client?' · pour '+V.client:'');
+ $('hTitle').textContent=V.company.name;$('hSub').textContent=(isQ?'Devis ':'Facture ')+d.num+(d.version>1?' · version '+d.version:'')+(V.client?' · pour '+V.client:'');
  let act='';
  if(isQ&&d.state==='Envoyé')act=`<div class="card"><h2>Votre réponse</h2><p class="muted">Votre réponse est transmise immédiatement à ${esc(V.company.name)}.</p>
    <button class="accept" onclick="openForm('accept')">✅ Accepter le devis</button><button class="secondary" onclick="openForm('refuse')">Refuser le devis</button></div>`;
- else if(isQ&&d.resp)act=`<div class="card"><p>${d.resp.action==='accept'?'✅ Vous avez accepté ce devis':'Vous avez refusé ce devis'} le ${new Date(d.resp.at).toLocaleDateString('fr-FR')}.</p><p class="muted">Pour toute modification, contactez ${esc(V.company.name)}.</p></div>`;
+ else if(isQ&&d.resp)act=`<div class="card"><p>${d.resp.action==='accept'?'✅ Vous avez accepté ce devis':'Vous avez refusé ce devis'}${d.resp.version>1?' (version '+d.resp.version+')':''} le ${new Date(d.resp.at).toLocaleDateString('fr-FR')}.</p><p class="muted">Pour toute modification, contactez ${esc(V.company.name)}.</p></div>`;
  else if(isQ&&d.state==='Expiré')act=`<div class="card"><p>Ce devis a expiré. Contactez ${esc(V.company.name)} pour en obtenir un nouveau.</p></div>`;
  else if(!isQ&&d.state==='À régler')act=`<div class="card"><h2>Vous avez déjà payé ?</h2><p class="muted">Signalez-le ici : les rappels s’arrêtent pendant que ${esc(V.company.name)} vérifie.</p><button class="pay" onclick="openForm('paid')">💳 J’ai effectué le paiement</button></div>`;
  else if(!isQ&&d.state==='Paiement signalé')act=`<div class="card"><p>⏳ Votre paiement a été signalé. ${esc(V.company.name)} le vérifie.</p></div>`;
  else if(!isQ&&d.state==='Payée')act=`<div class="card"><p>✅ Cette facture est réglée. Merci !</p></div>`;
- page(act+docCard()+contactCard());
+ page(act+docCard()+versionsCard()+contactCard());
  if(['accept','refuse','paid'].includes(WANT)&&!render.done){render.done=true;if((isQ&&d.state==='Envoyé'&&WANT!=='paid')||(!isQ&&d.state==='À régler'&&WANT==='paid'))openForm(WANT)}}
 
 function openForm(a){const d=V.doc;
  const name=`<label for="fName">Votre nom</label><input id="fName" value="${esc(V.client)}" autocomplete="name">`;
- if(a==='accept')page(`<div class="card"><h2>Accepter le devis ${esc(d.num)}</h2><p>Montant : <b>${money(d.total)}</b>${d.deposit>0?' · acompte '+money(d.deposit):''}</p>${name}
+ if(a==='accept')page(`<div class="card"><h2>Accepter le devis ${esc(d.num)}${d.version>1?' (version '+d.version+')':''}</h2><p>Montant : <b>${money(d.total)}</b>${d.deposit>0?' · acompte '+money(d.deposit):''}</p>${name}
   <label for="fCom">Message (facultatif)</label><textarea id="fCom" placeholder="Ex. : disponible à partir de lundi"></textarea>
   <div id="fErr"></div><button class="accept" id="go" onclick="doSend('accept')">Je confirme : j’accepte le devis</button><button class="secondary" onclick="render()">Retour</button></div>`);
  if(a==='refuse')page(`<div class="card"><h2>Refuser le devis ${esc(d.num)}</h2>${name}
